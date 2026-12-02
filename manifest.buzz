@@ -1,0 +1,12 @@
+.{
+    name = "buzz-aoc-2026",
+    version = .{ 1, 0, 0 },
+    source = .{
+        url = "https://github.com/buzz-language/aoc-2026.git",
+    },
+    build = {},
+    description = "Advent of Code 2026 in buzz",
+    authors = [ "Benoit Giannangeli <giann008@gmail.com>" ],
+    license = "MIT",
+    tags = [ "aoc" ],
+};

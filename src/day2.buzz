@@ -1,0 +1,91 @@
+namespace day2;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Returns the distance traveled following the robot's waypoint program.
+fun solve(program: str) > int {
+    final colors = "roygbv";
+    var currentColor = 0;
+    var totalDistance = 0;
+
+    foreach (instruction in program) {
+        if (colors.indexOf(instruction) -> targetColor) {
+            final remainder = (targetColor - currentColor + colors.len()) % colors.len();
+            totalDistance = totalDistance + if (remainder == 0) colors.len() else remainder;
+            currentColor = targetColor;
+        }
+    }
+
+    return totalDistance;
+}
+
+/// Returns the distance after greedily using the furthest available color.
+fun solvePart2(program: str) > int {
+    final colors = "roygbv";
+    final remaining = mut [ 0, 0, 0, 0, 0, 0 ];
+
+    foreach (instruction in program) {
+        if (colors.indexOf(instruction) -> color) {
+            remaining[color] = remaining[color] + 1;
+        }
+    }
+
+    var currentColor = 0;
+    var totalDistance = 0;
+
+    foreach (_ in 0..program.len()) {
+        var targetColor = -1;
+        var bestDistance = 0;
+
+        foreach (color in 0..colors.len()) {
+            if (remaining[color] > 0) {
+                final remainder = (color - currentColor + colors.len()) % colors.len();
+                final distance = if (remainder == 0) colors.len() else remainder;
+
+                if (distance > bestDistance) {
+                    targetColor = color;
+                    bestDistance = distance;
+                }
+            }
+        }
+
+        remaining[targetColor] = remaining[targetColor] - 1;
+        currentColor = targetColor;
+        totalDistance = totalDistance + bestDistance;
+    }
+
+    return totalDistance;
+}
+
+/// Reads the input file and prints both answers.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day2");
+    std\print("Part 1: {solve(input.trim())}");
+    std\print("Part 2: {solvePart2(input.trim())}");
+}
+
+test "examples" {
+    std\assert(solve("obbvb") == 16, message: "obbvb distance");
+    std\assert(solve("roygbv") == 11, message: "roygbv distance");
+    std\assert(solve("vbgyor") == 30, message: "vbgyor distance");
+    std\assert(solve("vvvvvv") == 35, message: "vvvvvv distance");
+}
+
+test "greedy rearrangement examples" {
+    std\assert(solvePart2("rybryb") == 32, message: "rybryb distance");
+    std\assert(solvePart2("vrvbvg") == 33, message: "vrvbvg distance");
+    std\assert(solvePart2("groovyyoyo") == 55, message: "groovyyoyo distance");
+    std\assert(
+        solvePart2("roygbvroygbvroygbv") == 103,
+        message: "repeated color cycle distance"
+    );
+}

@@ -1,0 +1,66 @@
+namespace day1;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Returns the product of the three IDs with the highest or lowest occurrence counts.
+fun solve(input: str, leastCommon: bool) > int {
+    final frequencies: mut {int: int} = mut {};
+
+    foreach (line in input.split("\n")) {
+        final trimmed = line.trim();
+        if (trimmed.len() > 0) {
+            if (std\parseInt(trimmed) -> id) {
+                frequencies[id] = (frequencies[id] ?? 0) + 1;
+            }
+        }
+    }
+
+    final ids = frequencies.keys().cloneMutable().sort(
+        fun (left: int, right: int) => (leastCommon
+            and frequencies[left]! < frequencies[right]!) or (!leastCommon
+            and frequencies[left]! > frequencies[right]!)
+            or (frequencies[left]! == frequencies[right]! and left < right),
+    );
+
+    return ids[0] * ids[1] * ids[2];
+}
+
+/// Reads the input file and prints the answer.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day1");
+    std\print("Part 1: {solve(input, leastCommon: false)}");
+    std\print("Part 2: {solve(input, leastCommon: true)}");
+}
+
+test "sample" {
+    std\assert(
+        solve(
+            "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76\n",
+            leastCommon: false
+        ) == 186276,
+        message: "sample should multiply IDs 76, 57, and 43"
+    );
+    std\assert(
+        solve(
+            "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76\n",
+            leastCommon: true
+        ) == 193050,
+        message: "sample least common IDs should multiply to 193050"
+    );
+}
+
+test "frequency ties use ascending IDs" {
+    std\assert(
+        solve("9\n3\n2\n9\n3\n2\n1\n1\n", leastCommon: false) == 6,
+        message: "ties should be ranked by ascending ID"
+    );
+}
