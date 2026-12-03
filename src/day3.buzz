@@ -1,0 +1,135 @@
+namespace day3;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Counts grid-aligned squares whose four corners contain trees.
+fun solve(input: str) > int {
+    final grid = input.trim().split("\n");
+    var squareCount = 0;
+
+    foreach (topY, topRow in grid) {
+        foreach (leftX, leftChar in topRow) {
+            if (leftChar == "#") {
+                foreach (rightX, rightChar in topRow) {
+                    if (rightX > leftX and rightChar == "#") {
+                        final squareSize = rightX - leftX;
+                        final bottomY = topY + squareSize;
+
+                        if (bottomY < grid.len()) {
+                            final bottomRow = grid[bottomY];
+                            if (bottomRow[leftX] == "#" and bottomRow[rightX] == "#") {
+                                squareCount = squareCount + 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return squareCount;
+}
+
+/// Returns whether the given grid coordinate contains a tree.
+fun isTreeAt(grid: [str], x: int, y: int, width: int) > bool {
+    if (x < 0 or x >= width or y < 0 or y >= grid.len()) {
+        return false;
+    }
+
+    return grid[y][x] == "#";
+}
+
+/// Counts all squares, including those with rotated sides.
+fun solvePart2(input: str) > int {
+    final grid = input.trim().split("\n");
+    final width = grid[0].len();
+    final treeXs: mut [int] = mut [];
+    final treeYs: mut [int] = mut [];
+
+    foreach (y, row in grid) {
+        foreach (x, cell in row) {
+            if (cell == "#") {
+                treeXs.append(x);
+                treeYs.append(y);
+            }
+        }
+    }
+
+    var candidateCount = 0;
+    foreach (firstIndex, firstX in treeXs) {
+        foreach (secondIndex, secondX in treeXs) {
+            if (secondIndex > firstIndex) {
+                final firstY = treeYs[firstIndex];
+                final secondY = treeYs[secondIndex];
+                final deltaX = secondX - firstX;
+                final deltaY = secondY - firstY;
+
+                if (isTreeAt(grid: grid, x: firstX - deltaY, y: firstY + deltaX, width: width)
+                    and isTreeAt(grid: grid, x: secondX - deltaY, y: secondY + deltaX, width: width)) {
+                    candidateCount = candidateCount + 1;
+                }
+
+                if (isTreeAt(grid: grid, x: firstX + deltaY, y: firstY - deltaX, width: width)
+                    and isTreeAt(grid: grid, x: secondX + deltaY, y: secondY - deltaX, width: width)) {
+                    candidateCount = candidateCount + 1;
+                }
+            }
+        }
+    }
+
+    return candidateCount / 4;
+}
+
+/// Reads the map file and prints both square counts.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day3");
+    std\print("Part 1: {solve(input.trim())}");
+    std\print("Part 2: {solvePart2(input.trim())}");
+}
+
+test "grid-aligned square examples" {
+    std\assert(
+        solve("#...#\n.....\n.....\n.....\n#...#") == 1,
+        message: "one large square"
+    );
+    std\assert(
+        solve("#..#\n.##.\n.##.\n#..#") == 2,
+        message: "one large and one small square"
+    );
+    std\assert(
+        solve("#.#.#\n.....\n#.#.#\n.....\n#.#.#") == 5,
+        message: "four small squares and one large square"
+    );
+    std\assert(
+        solve("#####\n#####\n#####\n#####\n#####") == 30,
+        message: "all squares in a full grid"
+    );
+}
+
+test "rotated square examples" {
+    std\assert(
+        solvePart2(".#...\n....#\n.....\n#....\n...#.") == 1,
+        message: "one rotated square"
+    );
+    std\assert(
+        solvePart2("#..#..#\n.......\n.......\n#..#..#\n.......\n.......\n#..#..#") == 6,
+        message: "six squares including rotated squares"
+    );
+    std\assert(
+        solvePart2("#.###\n.##.#\n##.##\n.#.#.\n.##.#") == 5,
+        message: "five squares"
+    );
+    std\assert(
+        solvePart2("#######\n#######\n#######\n#######\n#######\n#######\n#######") == 196,
+        message: "all squares in a full grid"
+    );
+}
