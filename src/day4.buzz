@@ -1,0 +1,88 @@
+namespace day4;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Returns whether a repeating instruction sequence of the given period matches the barcode.
+fun supportsPeriod(barcode: str, period: int) > bool {
+    final instructionBySlot: mut {int: str} = mut {};
+
+    foreach (index, color in barcode) {
+        if (color != "?") {
+            final slot = index % period;
+            if (instructionBySlot[slot] -> previousColor) {
+                if (previousColor != color) {
+                    return false;
+                }
+            } else {
+                instructionBySlot[slot] = color;
+            }
+        }
+    }
+
+    return true;
+}
+
+/// Returns the shortest repeating instruction sequence for a barcode.
+fun minimumInstructions(barcode: str) > int {
+    foreach (period in 1..(barcode.len() + 1)) {
+        if (supportsPeriod(barcode, period: period)) {
+            return period;
+        }
+    }
+
+    return barcode.len();
+}
+
+/// Returns the total number of instructions needed for each barcode on its own.
+fun solve(input: str) > int {
+    var totalInstructions = 0;
+
+    foreach (barcode in input.trim().split("\n")) {
+        totalInstructions += minimumInstructions(barcode);
+    }
+
+    return totalInstructions;
+}
+
+/// Returns the minimum instruction count after removing all line breaks.
+fun solvePart2(input: str) > int {
+    return minimumInstructions(input.split("\n").join(""));
+}
+
+/// Reads the barcode document and prints both instruction totals.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day4");
+    std\print("Part 1: {solve(input)}");
+    std\print("Part 2: {solvePart2(input)}");
+}
+
+test "example barcode instruction counts" {
+    std\assert(minimumInstructions("rgbrgbrgbr") == 3, message: "repeating rgb");
+    std\assert(minimumInstructions("?rv") == 2, message: "wildcard period");
+    std\assert(minimumInstructions("o??v???y") == 5, message: "period five");
+    std\assert(minimumInstructions("??bg?v??") == 4, message: "period four");
+    std\assert(minimumInstructions("??b?????") == 1, message: "single known color");
+    std\assert(minimumInstructions("???") == 1, message: "fully illegible barcode");
+    std\assert(
+        solve("rgbrgbrgbr\n?rv\no??v???y\n??bg?v??\n??b?????\n???") == 16,
+        message: "example total"
+    );
+}
+
+test "single barcode across wrapped lines" {
+    std\assert(
+        solvePart2(
+            "rro??\n?g\n?g???\n??r?????\n??g?\n??\nyy?v?o\n???v\nb?g??\n?y??v?or\n????r?o\n??\n?????\n?r??v?r"
+        ) == 16,
+        message: "flattened barcode period"
+    );
+}
