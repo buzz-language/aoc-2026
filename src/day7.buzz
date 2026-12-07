@@ -1,0 +1,288 @@
+namespace day7;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Parses a signed coordinate, including the leading plus sign used in offsets.
+fun parseCoordinate(value: str) => if (value.startsWith("+")) std\parseInt(
+    value.sub(1)
+) else std\parseInt(value);
+
+/// Resolves location definitions until the requested location is known.
+fun locateLocation(input: str, targetName: str) > [int] {
+    final positions: mut {str: [int]} = mut {};
+    var progress = true;
+
+    while (positions[targetName] == null and progress) {
+        progress = false;
+
+        foreach (line in input.trim().split("\n")) {
+            final definition = line.split(" is ");
+            final name = definition[0];
+            final instruction = definition[1];
+
+            if (positions[name] == null) {
+                if (instruction.startsWith("at ")) {
+                    final coordinates = instruction.sub(3).split(",");
+                    if (parseCoordinate(coordinates[0]) -> x) {
+                        if (parseCoordinate(coordinates[1]) -> y) {
+                            positions[name] = [ x, y ];
+                            progress = true;
+                        }
+                    }
+                } else if (instruction.startsWith("between ")) {
+                    final endpoints = instruction.sub(8).split(" and ");
+                    if (positions[endpoints[0]] -> first) {
+                        if (positions[endpoints[1]] -> second) {
+                            positions[name] = [
+                                (first[0] + second[0]) / 2,
+                                (first[1] + second[1]) / 2
+                            ];
+                            progress = true;
+                        }
+                    }
+                } else {
+                    final offsetAndParent = instruction.split(" from ");
+                    final offsets = offsetAndParent[0].split(",");
+                    if (parseCoordinate(offsets[0]) -> deltaX) {
+                        if (parseCoordinate(offsets[1]) -> deltaY) {
+                            if (positions[offsetAndParent[1]] -> parent) {
+                                positions[name] = [
+                                    parent[0] + deltaX,
+                                    parent[1] + deltaY
+                                ];
+                                progress = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (positions[targetName] -> coordinates) {
+        return coordinates;
+    }
+
+    std\assert(false, message: "Could not resolve the requested location");
+    return [ 0, 0 ];
+}
+
+/// Returns the variable index assigned to a location name, adding it if needed.
+fun variableIndex(name: str, variables: mut {str: int}) > int {
+    if (variables[name] -> index) {
+        return index;
+    }
+
+    final index = variables.size();
+    variables[name] = index;
+    return index;
+}
+
+/// Solves the coordinate equations and returns the requested location.
+fun solvePart2(input: str, targetName: str) > [int] {
+    final variables: mut {str: int} = mut {};
+    final equationIndex1: mut [int] = mut [];
+    final equationIndex2: mut [int] = mut [];
+    final equationIndex3: mut [int] = mut [];
+    final equationCoefficient1: mut [double] = mut [];
+    final equationCoefficient2: mut [double] = mut [];
+    final equationCoefficient3: mut [double] = mut [];
+    final rightX: mut [double] = mut [];
+    final rightY: mut [double] = mut [];
+
+    foreach (line in input.trim().split("\n")) {
+        final definition = line.split(" is ");
+        final name = definition[0];
+        final instruction = definition[1];
+
+        if (instruction.startsWith("at ")) {
+            final coordinates = instruction.sub(3).split(",");
+            if (parseCoordinate(coordinates[0]) -> x) {
+                if (parseCoordinate(coordinates[1]) -> y) {
+                    equationIndex1.append(variableIndex(name, variables));
+                    equationIndex2.append(0);
+                    equationIndex3.append(0);
+                    equationCoefficient1.append(1.0);
+                    equationCoefficient2.append(0.0);
+                    equationCoefficient3.append(0.0);
+                    rightX.append(std\toDouble(x));
+                    rightY.append(std\toDouble(y));
+                }
+            }
+        } else if (instruction.startsWith("between ")) {
+            final endpoints = instruction.sub(8).split(" and ");
+            equationIndex1.append(variableIndex(name, variables));
+            equationIndex2.append(variableIndex(endpoints[0], variables));
+            equationIndex3.append(variableIndex(endpoints[1], variables));
+            equationCoefficient1.append(2.0);
+            equationCoefficient2.append(-1.0);
+            equationCoefficient3.append(-1.0);
+            rightX.append(0.0);
+            rightY.append(0.0);
+        } else {
+            final offsetAndParent = instruction.split(" from ");
+            final offsets = offsetAndParent[0].split(",");
+            if (parseCoordinate(offsets[0]) -> deltaX) {
+                if (parseCoordinate(offsets[1]) -> deltaY) {
+                    equationIndex1.append(variableIndex(name, variables));
+                    equationIndex2.append(variableIndex(offsetAndParent[1], variables));
+                    equationIndex3.append(0);
+                    equationCoefficient1.append(1.0);
+                    equationCoefficient2.append(-1.0);
+                    equationCoefficient3.append(0.0);
+                    rightX.append(std\toDouble(deltaX));
+                    rightY.append(std\toDouble(deltaY));
+                }
+            }
+        }
+    }
+
+    final variableCount = variables.size();
+    final equationCount = rightX.len();
+    final targetIndex = variables[targetName] ?? -1;
+    std\assert(targetIndex >= 0, message: "Target location is missing from the instructions");
+
+    final solutionX: mut [double] = mut [];
+    final solutionY: mut [double] = mut [];
+    final residualX = rightX.cloneMutable();
+    final residualY = rightY.cloneMutable();
+    final gradientX: mut [double] = mut [];
+    final gradientY: mut [double] = mut [];
+    final productX: mut [double] = mut [];
+    final productY: mut [double] = mut [];
+
+    foreach (_ in 0..variableCount) {
+        solutionX.append(0.0);
+        solutionY.append(0.0);
+        gradientX.append(0.0);
+        gradientY.append(0.0);
+    }
+    foreach (_ in 0..equationCount) {
+        productX.append(0.0);
+        productY.append(0.0);
+    }
+
+    foreach (row in 0..equationCount) {
+        final first = equationIndex1[row];
+        final second = equationIndex2[row];
+        final third = equationIndex3[row];
+        gradientX[first] += equationCoefficient1[row] * residualX[row];
+        gradientX[second] += equationCoefficient2[row] * residualX[row];
+        gradientX[third] += equationCoefficient3[row] * residualX[row];
+        gradientY[first] += equationCoefficient1[row] * residualY[row];
+        gradientY[second] += equationCoefficient2[row] * residualY[row];
+        gradientY[third] += equationCoefficient3[row] * residualY[row];
+    }
+
+    final searchX = gradientX.cloneMutable();
+    final searchY = gradientY.cloneMutable();
+    var gradientNorm = 0.0;
+    foreach (index, value in gradientX) {
+        gradientNorm += value * value + gradientY[index] * gradientY[index];
+    }
+
+    var iteration = 0;
+    while (iteration < variableCount * 3 and gradientNorm > 0.0000000001) {
+        var denominator = 0.0;
+        foreach (row in 0..equationCount) {
+            final first = equationIndex1[row];
+            final second = equationIndex2[row];
+            final third = equationIndex3[row];
+            productX[row] = equationCoefficient1[row] * searchX[first]
+                + equationCoefficient2[row] * searchX[second]
+                + equationCoefficient3[row] * searchX[third];
+            productY[row] = equationCoefficient1[row] * searchY[first]
+                + equationCoefficient2[row] * searchY[second]
+                + equationCoefficient3[row] * searchY[third];
+            denominator += productX[row] * productX[row] + productY[row] * productY[row];
+        }
+
+        if (denominator == 0.0) {
+            break;
+        }
+
+        final alpha = gradientNorm / denominator;
+        foreach (index, value in solutionX) {
+            solutionX[index] = value + alpha * searchX[index];
+            solutionY[index] = solutionY[index] + alpha * searchY[index];
+        }
+        foreach (row, value in residualX) {
+            residualX[row] = value - alpha * productX[row];
+            residualY[row] = residualY[row] - alpha * productY[row];
+        }
+
+        _ = gradientX.fill(0.0);
+        _ = gradientY.fill(0.0);
+        foreach (row in 0..equationCount) {
+            final first = equationIndex1[row];
+            final second = equationIndex2[row];
+            final third = equationIndex3[row];
+            gradientX[first] += equationCoefficient1[row] * residualX[row];
+            gradientX[second] += equationCoefficient2[row] * residualX[row];
+            gradientX[third] += equationCoefficient3[row] * residualX[row];
+            gradientY[first] += equationCoefficient1[row] * residualY[row];
+            gradientY[second] += equationCoefficient2[row] * residualY[row];
+            gradientY[third] += equationCoefficient3[row] * residualY[row];
+        }
+
+        var nextGradientNorm = 0.0;
+        foreach (index, value in gradientX) {
+            nextGradientNorm += value * value + gradientY[index] * gradientY[index];
+        }
+        if (nextGradientNorm < 0.0000000001) {
+            gradientNorm = nextGradientNorm;
+            break;
+        }
+
+        final beta = nextGradientNorm / gradientNorm;
+        foreach (index, value in gradientX) {
+            searchX[index] = value + beta * searchX[index];
+            searchY[index] = gradientY[index] + beta * searchY[index];
+        }
+        gradientNorm = nextGradientNorm;
+        iteration += 1;
+    }
+
+    return [
+        std\toInt(solutionX[targetIndex] + 0.5),
+        std\toInt(solutionY[targetIndex] + 0.5)
+    ];
+}
+
+/// Reads the location instructions and prints the shovel and X coordinates.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day7");
+    final shovel = locateLocation(input, targetName: "SHOVEL");
+    std\print("Part 1: {shovel[0]},{shovel[1]}");
+    final xLocation = solvePart2(input, targetName: "X");
+    std\print("Part 2: {xLocation[0]},{xLocation[1]}");
+}
+
+test "sample shovel location" {
+    final instructions =
+        "A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B";
+    final coordinates = locateLocation(instructions, targetName: "SHOVEL");
+    std\assert(
+        coordinates[0] == 10185 and coordinates[1] == 13797,
+        message: "resolved example shovel location"
+    );
+}
+
+test "cyclic location equations" {
+    final instructions =
+        "A is at 0,0\nB is +2,+0 from A\nC is +0,+2 from A\nX is between B and C";
+    final coordinates = solvePart2(instructions, targetName: "X");
+    std\assert(
+        coordinates[0] == 1 and coordinates[1] == 1,
+        message: "solve cyclic coordinate relations"
+    );
+}
