@@ -1,0 +1,303 @@
+namespace day6;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Adds an undirected edge while avoiding duplicate neighbors.
+fun addConnection(adjacency: mut {int: [int]}, fromId: int, toId: int) > void {
+    if (adjacency[fromId] -> neighbors) {
+        if (neighbors.indexOf(toId) == null) {
+            adjacency[fromId] = neighbors + [ toId ];
+        }
+    } else {
+        adjacency[fromId] = [ toId ];
+    }
+}
+
+/// Builds an undirected adjacency map from the connection manual.
+fun readConnections(input: str, adjacency: mut {int: [int]}) > void {
+    foreach (line in input.trim().split("\n")) {
+        final pieces = line.split("-");
+        if (std\parseInt(pieces[0]) -> sourceId) {
+            foreach (neighborText in pieces[1].split(",")) {
+                if (std\parseInt(neighborText) -> neighborId) {
+                    addConnection(adjacency, fromId: sourceId, toId: neighborId);
+                    addConnection(adjacency, fromId: neighborId, toId: sourceId);
+                }
+            }
+        }
+    }
+}
+
+/// Returns shortest-path distances from one light to every connected light.
+fun distancesFrom(adjacency: mut {int: [int]}, start: int) > {int: int} {
+    final distances = mut { start: 0 };
+    var frontier = mut [ start ];
+
+    while (frontier.len() > 0) {
+        final nextFrontier: mut [int] = mut [];
+        foreach (node in frontier) {
+            final distance = distances[node] ?? 0;
+            final neighbors = adjacency[node] ?? [<int>];
+            foreach (neighbor in neighbors) {
+                if (distances[neighbor] == null) {
+                    distances[neighbor] = distance + 1;
+                    nextFrontier.append(neighbor);
+                }
+            }
+        }
+        frontier = nextFrontier;
+    }
+
+    return distances;
+}
+
+/// Finds the four corner IDs of the square grid.
+fun findCorners(adjacency: mut {int: [int]}) > [int] {
+    final corners: mut [int] = mut [];
+    foreach (node, neighbors in adjacency) {
+        if (neighbors.len() == 2) {
+            corners.append(node);
+        }
+    }
+
+    std\assert(corners.len() == 4, message: "Expected a square grid with four corners");
+    return corners;
+}
+
+/// Returns a light's local x coordinate from distances to two corners.
+fun gridCoordinateX(
+    fromOrigin: {int: int},
+    fromAxis: {int: int},
+    lightId: int,
+    sideLength: int
+) => ((fromOrigin[lightId] ?? 0) - (fromAxis[lightId] ?? 0) + sideLength - 1) / 2;
+
+/// Returns a light's local y coordinate from distances to two corners.
+fun gridCoordinateY(
+    fromOrigin: {int: int},
+    fromAxis: {int: int},
+    lightId: int,
+    sideLength: int
+) => ((fromOrigin[lightId] ?? 0) - (fromAxis[lightId] ?? 0) + sideLength - 1) / 2;
+
+/// Applies one of the eight rotations or reflections of the square grid to x.
+fun orientX(deltaX: int, deltaY: int, orientation: int) => match (orientation) {
+    0, 2 -> deltaX,
+    1, 3 -> -deltaX,
+    4, 6 -> deltaY,
+    else -> -deltaY,
+};
+
+/// Applies one of the eight rotations or reflections of the square grid to y.
+fun orientY(deltaX: int, deltaY: int, orientation: int) => match (orientation) {
+    0, 1 -> deltaY,
+    2, 3 -> -deltaY,
+    4, 5 -> deltaX,
+    else -> -deltaX,
+};
+
+/// Returns the ID of the grid's center light.
+fun solve(input: str) > int {
+    final adjacency: mut {int: [int]} = mut {};
+    readConnections(input, adjacency);
+    final corners = findCorners(adjacency);
+
+    final nearestCornerDistance: mut {int: int} = mut {};
+    foreach (corner in corners) {
+        final distances = distancesFrom(adjacency, start: corner);
+        foreach (node, distance in distances) {
+            if (nearestCornerDistance[node] -> previousDistance) {
+                if (distance < previousDistance) {
+                    nearestCornerDistance[node] = distance;
+                }
+            } else {
+                nearestCornerDistance[node] = distance;
+            }
+        }
+    }
+
+    var centerId = -1;
+    var greatestNearestDistance = -1;
+    foreach (node, distance in nearestCornerDistance) {
+        if (distance > greatestNearestDistance) {
+            centerId = node;
+            greatestNearestDistance = distance;
+        }
+    }
+
+    return centerId;
+}
+
+/// Locates a light after orienting the grid from three known light coordinates.
+fun locateLight(
+    input: str,
+    targetId: int,
+    light1X: int,
+    light1Y: int,
+    light2X: int,
+    light2Y: int,
+    light3X: int,
+    light3Y: int
+) > [int] {
+    final adjacency: mut {int: [int]} = mut {};
+    readConnections(input, adjacency);
+    final corners = findCorners(adjacency);
+
+    var sideLength = 1;
+    while (sideLength * sideLength < adjacency.keys().len()) {
+        sideLength = sideLength + 1;
+    }
+    std\assert(
+        sideLength * sideLength == adjacency.keys().len(),
+        message: "Expected a square grid"
+    );
+
+    final originCorner = corners[0];
+    final fromOrigin = distancesFrom(adjacency, start: originCorner);
+    final axisCorners: mut [int] = mut [];
+    foreach (corner in corners) {
+        if (corner != originCorner and (fromOrigin[corner] ?? -1) == sideLength - 1) {
+            axisCorners.append(corner);
+        }
+    }
+    std\assert(axisCorners.len() == 2, message: "Expected two adjacent grid corners");
+
+    final fromXAxis = distancesFrom(adjacency, start: axisCorners[0]);
+    final fromYAxis = distancesFrom(adjacency, start: axisCorners[1]);
+    final light1GridX = gridCoordinateX(
+        fromOrigin,
+        fromAxis: fromXAxis,
+        lightId: 1,
+        sideLength
+    );
+    final light1GridY = gridCoordinateY(
+        fromOrigin,
+        fromAxis: fromYAxis,
+        lightId: 1,
+        sideLength
+    );
+    final light2GridX = gridCoordinateX(
+        fromOrigin,
+        fromAxis: fromXAxis,
+        lightId: 2,
+        sideLength
+    );
+    final light2GridY = gridCoordinateY(
+        fromOrigin,
+        fromAxis: fromYAxis,
+        lightId: 2,
+        sideLength
+    );
+    final light3GridX = gridCoordinateX(
+        fromOrigin,
+        fromAxis: fromXAxis,
+        lightId: 3,
+        sideLength
+    );
+    final light3GridY = gridCoordinateY(
+        fromOrigin,
+        fromAxis: fromYAxis,
+        lightId: 3,
+        sideLength
+    );
+    final targetGridX = gridCoordinateX(
+        fromOrigin,
+        fromAxis: fromXAxis,
+        lightId: targetId,
+        sideLength
+    );
+    final targetGridY = gridCoordinateY(
+        fromOrigin,
+        fromAxis: fromYAxis,
+        lightId: targetId,
+        sideLength
+    );
+
+    var orientation = -1;
+    foreach (candidateOrientation in 0..8) {
+        final mappedLight2X = light1X + orientX(
+            deltaX: light2GridX - light1GridX,
+            deltaY: light2GridY - light1GridY,
+            orientation: candidateOrientation
+        );
+        final mappedLight2Y = light1Y + orientY(
+            deltaX: light2GridX - light1GridX,
+            deltaY: light2GridY - light1GridY,
+            orientation: candidateOrientation
+        );
+        final mappedLight3X = light1X + orientX(
+            deltaX: light3GridX - light1GridX,
+            deltaY: light3GridY - light1GridY,
+            orientation: candidateOrientation
+        );
+        final mappedLight3Y = light1Y + orientY(
+            deltaX: light3GridX - light1GridX,
+            deltaY: light3GridY - light1GridY,
+            orientation: candidateOrientation
+        );
+
+        if (mappedLight2X == light2X and mappedLight2Y == light2Y
+            and mappedLight3X == light3X and mappedLight3Y == light3Y) {
+            orientation = candidateOrientation;
+            break;
+        }
+    }
+
+    std\assert(orientation != -1, message: "Could not match the known light coordinates");
+    final targetX = light1X + orientX(
+        deltaX: targetGridX - light1GridX,
+        deltaY: targetGridY - light1GridY,
+        orientation
+    );
+    final targetY = light1Y + orientY(
+        deltaX: targetGridX - light1GridX,
+        deltaY: targetGridY - light1GridY,
+        orientation
+    );
+    return [ targetX, targetY ];
+}
+
+/// Reads the connection manual and prints both requested light locations.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day6");
+    std\print("Part 1: {solve(input)}");
+    final coordinates = locateLight(
+        input,
+        targetId: 2026,
+        light1X: 47,
+        light1Y: 30,
+        light2X: 29,
+        light2Y: 59,
+        light3X: 56,
+        light3Y: 35
+    );
+    std\print("Part 2: {coordinates[0]},{coordinates[1]}");
+}
+
+test "sample center and orientation" {
+    final sample = "7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3";
+    std\assert(solve(sample) == 6, message: "center of sample grid");
+    final coordinates = locateLight(
+        sample,
+        targetId: 7,
+        light1X: 11,
+        light1Y: 20,
+        light2X: 10,
+        light2Y: 22,
+        light3X: 12,
+        light3Y: 20
+    );
+    std\assert(
+        coordinates[0] == 12 and coordinates[1] == 22,
+        message: "orientation from three known lights"
+    );
+}
