@@ -1,0 +1,166 @@
+namespace day5;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Converts a decimal display value to the decimal digits of its octal representation.
+fun toOctal(value: int) > int {
+    var remaining = value;
+    var result = 0;
+    var placeValue = 1;
+
+    while (remaining > 0) {
+        result = result + (remaining % 8) * placeValue;
+        remaining /= 8;
+        placeValue *= 10;
+    }
+
+    return result;
+}
+
+/// Replaces every occurrence of one decimal digit with another.
+fun replaceDigit(value: int, oldDigit: int, newDigit: int) > int {
+    if (value == 0) {
+        if (oldDigit == 0) {
+            return newDigit;
+        }
+
+        return 0;
+    }
+
+    var remaining = value;
+    var result = 0;
+    var placeValue = 1;
+
+    while (remaining > 0) {
+        var digit = remaining % 10;
+        if (digit == oldDigit) {
+            digit = newDigit;
+        }
+        result += digit * placeValue;
+        remaining /= 10;
+        placeValue *= 10;
+    }
+
+    return result;
+}
+
+/// Applies the four-digit display limit when requested.
+fun limitDisplay(value: int, candidate: int, limited: bool) > int {
+    if (limited and candidate > 9999) {
+        return value;
+    }
+
+    return candidate;
+}
+
+/// Applies one bracketed microwave button to the displayed value.
+fun pressButton(value: int, button: str, limited: bool) > int {
+    final operation = button.sub(1, len: button.len() - 2);
+
+    if (operation == "oct") {
+        return limitDisplay(value, candidate: toOctal(value), limited);
+    }
+
+    if (operation == "bksp") {
+        return limitDisplay(value, candidate: value / 10, limited);
+    }
+
+    if (operation.startsWith("*")) {
+        if (std\parseInt(operation.sub(1)) -> factor) {
+            return limitDisplay(value, candidate: value * factor, limited);
+        }
+    }
+
+    if (operation.startsWith("/")) {
+        if (std\parseInt(operation.sub(1)) -> divisor) {
+            return limitDisplay(value, candidate: value / divisor, limited);
+        }
+    }
+
+    final replacement = operation.split("->");
+    if (replacement.len() == 2) {
+        if (std\parseInt(replacement[0]) -> oldDigit) {
+            if (std\parseInt(replacement[1]) -> newDigit) {
+                return limitDisplay(
+                    value,
+                    candidate: replaceDigit(value, oldDigit, newDigit),
+                    limited
+                );
+            }
+        }
+    }
+
+    if (std\parseInt(operation) -> digit) {
+        final candidate = if (value == 0) digit else value * 10 + digit;
+        return limitDisplay(value, candidate, limited);
+    }
+
+    std\assert(false, message: "Unknown microwave button");
+    return value;
+}
+
+/// Sums distinct display values reachable in three presses or until exhausted.
+fun solve(input: str, partTwo: bool = false) > int {
+    final buttons = input.trim().split(" ");
+    final reachable = mut { 0: true };
+    var frontier = mut [ 0 ];
+    var pressCount = 0;
+
+    while (frontier.len() > 0 and (partTwo or pressCount < 3)) {
+        final nextFrontier: mut [int] = mut [];
+        foreach (value in frontier) {
+            foreach (button in buttons) {
+                final nextValue = pressButton(value, button, limited: partTwo);
+                if (!(reachable[nextValue] ?? false)) {
+                    reachable[nextValue] = true;
+                    nextFrontier.append(nextValue);
+                }
+            }
+        }
+        frontier = nextFrontier;
+        pressCount += 1;
+    }
+
+    var total = 0;
+    foreach (value in reachable.keys()) {
+        total += value;
+    }
+
+    return total;
+}
+
+/// Reads the button list and prints both reachable-value sums.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day5");
+    std\print("Part 1: {solve(input)}");
+    std\print("Part 2: {solve(input, partTwo: true)}");
+}
+
+test "example microwave buttons" {
+    final buttons = "[9] [*9] [/2] [1->9] [oct] [bksp]";
+    std\assert(solve(buttons) == 4268, message: "three-press reachable-value sum");
+    std\assert(
+        solve(buttons, partTwo: true) == 35332647,
+        message: "unlimited reachable-value sum"
+    );
+}
+
+test "four-digit screen limit" {
+    std\assert(
+        pressButton(4096, button: "[*2]", limited: true) == 8192,
+        message: "multiplication stays within four digits"
+    );
+    std\assert(
+        pressButton(8192, button: "[*2]", limited: true) == 8192,
+        message: "overflowing multiplication leaves the display unchanged"
+    );
+}
