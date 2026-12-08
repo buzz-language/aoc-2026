@@ -1,0 +1,129 @@
+namespace day8;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Extends the seed and returns the requested 1-based password slice.
+fun generatePassword(seed: str, passwordStart: int, passwordLength: int) > str {
+    var sequence: mut [str] = mut [];
+    foreach (letter in seed) {
+        sequence.append(letter);
+    }
+
+    var step = 1;
+    while (sequence.len() < passwordStart + passwordLength) {
+        std\assert(
+            sequence.len() >= step * 2 - 1,
+            message: "Seed is too short for the next extension step"
+        );
+
+        sequence += sequence.sub(step - 1, len: step).reverse();
+        step += 1;
+    }
+
+    return sequence.sub(passwordStart - 1, len: passwordLength).join("");
+}
+
+/// Uses double lengths because the large password offset exceeds buzz's int range.
+fun lengthAfterStep(seedLength: int, step: int) => std\toDouble(seedLength)
+    + std\toDouble(step) * (std\toDouble(step) + 1.0) / 2.0;
+
+/// Finds the step that first appends the requested zero-based position.
+fun extensionStep(seedLength: int, position: double) > int {
+    var low = 1;
+    var high = 1;
+    while (lengthAfterStep(seedLength, step: high) <= position) {
+        high *= 2;
+    }
+
+    while (low < high) {
+        final middle = (low + high) / 2;
+        if (lengthAfterStep(seedLength, step: middle) > position) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+
+    return low;
+}
+
+/// Reads a character by mapping appended positions back to earlier steps.
+fun passwordLetter(seed: str, position: double) > str {
+    var index = position;
+    while (index >= std\toDouble(seed.len())) {
+        final step = extensionStep(seed.len(), position: index);
+        final previousLength = std\toDouble(seed.len())
+            + std\toDouble(step - 1) * std\toDouble(step) / 2.0;
+        index = std\toDouble(step * 2 - 2) - (index - previousLength);
+    }
+
+    return seed[std\toInt(index)];
+}
+
+/// Returns a password slice without materializing the preceding sequence.
+fun generatePasswordAt(seed: str, passwordStart: double, passwordLength: int) > str {
+    final password: mut [str] = mut [];
+    foreach (offset in 0..passwordLength) {
+        password.append(
+            passwordLetter(
+                seed,
+                position: passwordStart - 1.0 + std\toDouble(offset)
+            )
+        );
+    }
+
+    return password.join("");
+}
+
+/// Parses the seed parameters and computes the password.
+fun solve(input: str, startOffset: double = 0.0) > str {
+    final lines = input.trim().split("\n");
+    final seed = lines[0].split(": ")[1];
+
+    if (std\parseInt(lines[1].split(": ")[1]) -> passwordStart) {
+        if (std\parseInt(lines[2].split(": ")[1]) -> passwordLength) {
+            if (startOffset == 0.0) {
+                return generatePassword(seed, passwordStart, passwordLength);
+            }
+
+            return generatePasswordAt(
+                seed,
+                passwordStart: std\toDouble(passwordStart) + startOffset,
+                passwordLength
+            );
+        }
+    }
+
+    std\assert(false, message: "Invalid password parameters");
+    return "";
+}
+
+/// Solves the updated protocol using its large start offset.
+fun solvePart2(input: str) => solve(input, startOffset: 100000000000000.0);
+
+/// Reads the password parameters and prints both generated passwords.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day8");
+    std\print("Part 1: {solve(input)}");
+    std\print("Part 2: {solvePart2(input)}");
+}
+
+test "example generated password" {
+    std\assert(
+        generatePassword("abcde", passwordStart: 60, passwordLength: 8) == "dceacbed",
+        message: "generated example password"
+    );
+    std\assert(
+        solvePart2("Seed: abcde\nPassword start: 60\nPassword length: 8") == "edebcaac",
+        message: "generated password with the large start offset"
+    );
+}
