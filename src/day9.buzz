@@ -1,0 +1,398 @@
+namespace day9;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Returns the connected sides for a candidate ordered as |, -, F, 7, L, J.
+fun connectionMask(candidate: int) => match (candidate) {
+    0 -> 3,
+    1 -> 12,
+    2 -> 10,
+    3 -> 6,
+    4 -> 9,
+    5 -> 5,
+    else -> 0,
+};
+
+/// Returns the candidate-domain bit for a known board tile.
+fun domainForTile(tile: str) => match (tile) {
+    "#" -> 0,
+    "." -> 63,
+    "|" -> 1,
+    "-" -> 2,
+    "F" -> 4,
+    "7" -> 8,
+    "L" -> 16,
+    "J" -> 32,
+    else -> 0,
+};
+
+/// Returns whether a candidate is still present in a cell's domain.
+fun hasCandidate(domain: int, candidate: int) => (domain & (1 << candidate)) != 0;
+
+/// Checks whether the candidate has a compatible neighbor across one edge.
+fun edgeSupported(
+    neighborDomain: int,
+    blocked: bool,
+    candidate: int,
+    direction: int,
+    opposite: int
+) > bool {
+    final connects = (connectionMask(candidate) & direction) != 0;
+    if (blocked) {
+        return !connects;
+    }
+    if (neighborDomain == 0) {
+        return false;
+    }
+
+    foreach (neighborCandidate in 0..6) {
+        if (hasCandidate(neighborDomain, candidate: neighborCandidate)) {
+            final neighborConnects =
+                (connectionMask(candidate: neighborCandidate) & opposite) != 0;
+            if (connects == neighborConnects) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/// Checks whether a candidate has reciprocal support on all four sides.
+fun candidateSupported(
+    rows: [str],
+    domains: [int],
+    width: int,
+    height: int,
+    index: int,
+    candidate: int
+) > bool {
+    final x = index % width;
+    final y = index / width;
+    var neighborDomain = 0;
+    var blocked = true;
+
+    if (y > 0) {
+        neighborDomain = domains[index - width];
+        blocked = rows[y - 1][x] == "#";
+    }
+    if (!edgeSupported(neighborDomain, blocked, candidate, direction: 1, opposite: 2)) {
+        return false;
+    }
+
+    neighborDomain = 0;
+    blocked = true;
+    if (y + 1 < height) {
+        neighborDomain = domains[index + width];
+        blocked = rows[y + 1][x] == "#";
+    }
+    if (!edgeSupported(neighborDomain, blocked, candidate, direction: 2, opposite: 1)) {
+        return false;
+    }
+
+    neighborDomain = 0;
+    blocked = true;
+    if (x > 0) {
+        neighborDomain = domains[index - 1];
+        blocked = rows[y][x - 1] == "#";
+    }
+    if (!edgeSupported(neighborDomain, blocked, candidate, direction: 4, opposite: 8)) {
+        return false;
+    }
+
+    neighborDomain = 0;
+    blocked = true;
+    if (x + 1 < width) {
+        neighborDomain = domains[index + 1];
+        blocked = rows[y][x + 1] == "#";
+    }
+    return edgeSupported(neighborDomain, blocked, candidate, direction: 8, opposite: 4);
+}
+
+/// Applies reciprocal-edge compatibility until no more local candidates can be removed.
+fun propagateDomains(rows: [str], domains: mut [int], width: int, height: int) > void {
+    var changed = true;
+    while (changed) {
+        changed = false;
+        foreach (index, domain in domains) {
+            if (domain > 0) {
+                var remaining = domain;
+                foreach (candidate in 0..6) {
+                    if (hasCandidate(domain, candidate)
+                        and !candidateSupported(rows, domains, width, height, index, candidate)) {
+                        remaining = remaining - (1 << candidate);
+                    }
+                }
+
+                if (remaining != domain) {
+                    domains[index] = remaining;
+                    changed = true;
+                }
+            }
+        }
+    }
+}
+
+/// Returns the root of a forced-edge component while compressing its path.
+fun findRoot(parent: mut [int], index: int) > int {
+    var root = index;
+    while (parent[root] != root) {
+        root = parent[root];
+    }
+
+    var current = index;
+    while (parent[current] != current) {
+        final next = parent[current];
+        parent[current] = root;
+        current = next;
+    }
+
+    return root;
+}
+
+/// Joins two forced-edge components and returns whether they were distinct.
+fun joinComponents(
+    parent: mut [int],
+    componentSizes: mut [int],
+    first: int,
+    second: int
+) > bool {
+    var firstRoot = findRoot(parent, index: first);
+    var secondRoot = findRoot(parent, index: second);
+    if (firstRoot == secondRoot) {
+        return false;
+    }
+
+    if (componentSizes[firstRoot] < componentSizes[secondRoot]) {
+        final previousFirstRoot = firstRoot;
+        firstRoot = secondRoot;
+        secondRoot = previousFirstRoot;
+    }
+
+    parent[secondRoot] = firstRoot;
+    componentSizes[firstRoot] += componentSizes[secondRoot];
+    return true;
+}
+
+/// Removes candidates that would close a loop before all traces are connected.
+fun pruneSubcycles(domains: mut [int], width: int, height: int) > bool {
+    final commonMasks: mut [int] = mut [];
+    var traceCount = 0;
+    foreach (domain in domains) {
+        if (domain == 0) {
+            commonMasks.append(0);
+        } else {
+            traceCount += 1;
+            var commonMask = 15;
+            foreach (candidate in 0..6) {
+                if (hasCandidate(domain, candidate)) {
+                    commonMask = commonMask & connectionMask(candidate);
+                }
+            }
+            commonMasks.append(commonMask);
+        }
+    }
+
+    final parent: mut [int] = mut [];
+    foreach (index in 0..domains.len()) {
+        parent.append(index);
+    }
+    final componentSizes = parent.cloneMutable().fill(1);
+
+    foreach (y in 0..height) {
+        foreach (x in 0..width) {
+            final index = y * width + x;
+            if (x + 1 < width and (commonMasks[index] & 8) != 0
+                and (commonMasks[index + 1] & 4) != 0) {
+                _ = joinComponents(parent, componentSizes, first: index, second: index + 1);
+            }
+            if (y + 1 < height and (commonMasks[index] & 2) != 0
+                and (commonMasks[index + width] & 1) != 0) {
+                _ = joinComponents(
+                    parent,
+                    componentSizes,
+                    first: index,
+                    second: index + width
+                );
+            }
+        }
+    }
+
+    var changed = false;
+    foreach (index, domain in domains) {
+        if (domain == 0 or (domain & (domain - 1)) == 0) {
+            continue;
+        }
+
+        var commonDegree = 0;
+        if ((commonMasks[index] & 1) != 0) {
+            commonDegree += 1;
+        }
+        if ((commonMasks[index] & 2) != 0) {
+            commonDegree += 1;
+        }
+        if ((commonMasks[index] & 4) != 0) {
+            commonDegree += 1;
+        }
+        if ((commonMasks[index] & 8) != 0) {
+            commonDegree += 1;
+        }
+
+        var remaining = domain;
+        foreach (candidate in 0..6) {
+            if (!hasCandidate(domain, candidate)) {
+                continue;
+            }
+
+            final mask = connectionMask(candidate);
+            var firstNeighbor = -1;
+            var secondNeighbor = -1;
+            if ((mask & 1) != 0) {
+                firstNeighbor = index - width;
+            }
+            if ((mask & 2) != 0) {
+                if (firstNeighbor == -1) {
+                    firstNeighbor = index + width;
+                } else {
+                    secondNeighbor = index + width;
+                }
+            }
+            if ((mask & 4) != 0) {
+                if (firstNeighbor == -1) {
+                    firstNeighbor = index - 1;
+                } else {
+                    secondNeighbor = index - 1;
+                }
+            }
+            if ((mask & 8) != 0) {
+                if (firstNeighbor == -1) {
+                    firstNeighbor = index + 1;
+                } else {
+                    secondNeighbor = index + 1;
+                }
+            }
+
+            final firstRoot = findRoot(parent, index: firstNeighbor);
+            final secondRoot = findRoot(parent, index: secondNeighbor);
+            if (firstRoot == secondRoot) {
+                var cycleSize = componentSizes[firstRoot];
+                if (commonDegree == 0) {
+                    cycleSize += 1;
+                }
+                if (cycleSize < traceCount) {
+                    remaining -= 1 << candidate;
+                }
+            }
+        }
+
+        if (remaining != domain) {
+            domains[index] = remaining;
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
+/// Infers local shapes and optionally enforces one loop for the whole board.
+fun inferDomains(rows: [str], width: int, singleLoop: bool = false) > [int] {
+    final height = rows.len();
+    final domains: mut [int] = mut [];
+    foreach (row in rows) {
+        foreach (tile in row) {
+            domains.append(domainForTile(tile));
+        }
+    }
+
+    propagateDomains(rows, domains, width, height);
+    if (singleLoop) {
+        while (pruneSubcycles(domains, width, height)) {
+            propagateDomains(rows, domains, width, height);
+        }
+    }
+
+    return domains;
+}
+
+/// Returns the base printer time for a candidate ordered as |, -, F, 7, L, J.
+fun basePrintTime(candidate: int) => match (candidate) {
+    0 -> 2,
+    1 -> 3,
+    2 -> 5,
+    3 -> 7,
+    4 -> 11,
+    5 -> 13,
+    else -> 0,
+};
+
+/// Sums position-weighted print times for every known or deduced trace.
+fun solve(input: str, partTwo: bool = false) > int {
+    final rows = input.trim().split("\n");
+    final width = rows[0].len();
+    final domains = inferDomains(rows, width, singleLoop: partTwo);
+    var total = 0;
+
+    foreach (index, domain in domains) {
+        if (domain != 0 and (domain & (domain - 1)) == 0) {
+            var candidate = 0;
+            while (domain != (1 << candidate)) {
+                candidate += 1;
+            }
+
+            final x = index % width;
+            final y = index / width;
+            total += basePrintTime(candidate) * (1 + y + 1000 * x);
+        }
+    }
+
+    return total;
+}
+
+/// Returns the print time after requiring one loop through every trace.
+fun solvePart2(input: str) => solve(input, partTwo: true);
+
+/// Reads the damaged board and prints the partially repaired board's print time.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day9");
+    std\print("Part 1: {solve(input)}");
+    std\print("Part 2: {solvePart2(input)}");
+}
+
+test "single-loop board print times" {
+    std\assert(
+        solvePart2("...#..\n......\nF...F.\nL..7..\n......\n...#..") == 662985,
+        message: "single loop on the small example"
+    );
+    std\assert(
+        solvePart2(
+            "..........\n.|.F..|...\n..|....-..\n...L.F-..J\nL...#...-.\n.....-...|\n..7#L..|..\n|.........\n..||..-.-.\n.........."
+        ) == 2663193,
+        message: "single loop on the larger example"
+    );
+}
+
+test "partially repaired board print times" {
+    std\assert(
+        solve("...#..\n......\nF...F.\nL..7..\n......\n...#..") == 290521,
+        message: "deduced traces around obstacles"
+    );
+    std\assert(
+        solve("F-7\n|#|\nL-J") == 50104,
+        message: "fully specified tiny board"
+    );
+    std\assert(
+        solve(
+            "..........\n.|.F..|...\n..|....-..\n...L.F-..J\nL...#...-.\n.....-...|\n..7#L..|..\n|.........\n..||..-.-.\n.........."
+        ) == 1853455,
+        message: "larger board with propagated traces"
+    );
+}
