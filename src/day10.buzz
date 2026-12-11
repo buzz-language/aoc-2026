@@ -1,0 +1,585 @@
+namespace day10;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Returns shortest path distances from one robot to every walkable tile.
+fun distancesFrom(rows: [str], width: int, start: int) > [int] {
+    final height = rows.len();
+    final distances: mut [int] = mut [];
+    foreach (_ in 0..(height * width)) {
+        distances.append(-1);
+    }
+    distances[start] = 0;
+
+    var frontier = mut [ start ];
+    while (frontier.len() > 0) {
+        final nextFrontier: mut [int] = mut [];
+        foreach (position in frontier) {
+            final x = position % width;
+            final y = position / width;
+            final nextDistance = distances[position] + 1;
+
+            if (y > 0) {
+                final neighbor = position - width;
+                if (distances[neighbor] == -1 and rows[y - 1][x] != "#") {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+            if (y + 1 < height) {
+                final neighbor = position + width;
+                if (distances[neighbor] == -1 and rows[y + 1][x] != "#") {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+            if (x > 0) {
+                final neighbor = position - 1;
+                if (distances[neighbor] == -1 and rows[y][x - 1] != "#") {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+            if (x + 1 < width) {
+                final neighbor = position + 1;
+                if (distances[neighbor] == -1 and rows[y][x + 1] != "#") {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+        }
+        frontier = nextFrontier;
+    }
+
+    return distances;
+}
+
+/// Finds the minimum total distance assigning each robot a distinct shelter.
+fun minimumAssignment(costs: [int], robotCount: int, shelterCount: int) > int {
+    final stateCount = 1 << shelterCount;
+    final unreachable = 1000000;
+    var previous: mut [int] = mut [];
+    foreach (_ in 0..stateCount) {
+        previous.append(unreachable);
+    }
+    previous[0] = 0;
+
+    foreach (robot in 0..robotCount) {
+        final current: mut [int] = mut [];
+        foreach (_ in 0..stateCount) {
+            current.append(unreachable);
+        }
+
+        foreach (mask, total in previous) {
+            if (total < unreachable) {
+                foreach (shelter in 0..shelterCount) {
+                    final shelterBit = 1 << shelter;
+                    if ((mask & shelterBit) == 0) {
+                        final nextMask = mask | shelterBit;
+                        final nextTotal =
+                            total + costs[robot * shelterCount + shelter];
+                        if (nextTotal < current[nextMask]) {
+                            current[nextMask] = nextTotal;
+                        }
+                    }
+                }
+            }
+        }
+
+        previous = current;
+    }
+
+    return previous[stateCount - 1];
+}
+
+/// Maintains a binary min-heap of A* priorities and their associated states.
+fun heapPush(
+    heapPriorities: mut [int],
+    heapCosts: mut [int],
+    heapStates: mut [double],
+    priority: int,
+    cost: int,
+    state: double
+) > void {
+    heapPriorities.append(priority);
+    heapCosts.append(cost);
+    heapStates.append(state);
+
+    var child = heapPriorities.len() - 1;
+    while (child > 0) {
+        final parent = (child - 1) / 2;
+        if (heapPriorities[parent] <= priority) {
+            break;
+        }
+
+        heapPriorities[child] = heapPriorities[parent];
+        heapCosts[child] = heapCosts[parent];
+        heapStates[child] = heapStates[parent];
+        child = parent;
+    }
+
+    heapPriorities[child] = priority;
+    heapCosts[child] = cost;
+    heapStates[child] = state;
+}
+
+/// Removes and returns the lowest-priority state from the A* heap.
+fun heapPop(
+    heapPriorities: mut [int],
+    heapCosts: mut [int],
+    heapStates: mut [double]
+) > double {
+    final result = heapStates[0];
+    final lastIndex = heapStates.len() - 1;
+    final lastPriority = heapPriorities[lastIndex];
+    final lastCost = heapCosts[lastIndex];
+    final lastState = heapStates[lastIndex];
+    _ = heapPriorities.remove(lastIndex);
+    _ = heapCosts.remove(lastIndex);
+    _ = heapStates.remove(lastIndex);
+
+    if (heapStates.len() > 0) {
+        var parent = 0;
+        while (true) {
+            final left = parent * 2 + 1;
+            if (left >= heapStates.len()) {
+                break;
+            }
+
+            final right = left + 1;
+            var child = left;
+            if (right < heapStates.len()
+                and heapPriorities[right] < heapPriorities[left]) {
+                child = right;
+            }
+            if (heapPriorities[child] >= lastPriority) {
+                break;
+            }
+
+            heapPriorities[parent] = heapPriorities[child];
+            heapCosts[parent] = heapCosts[child];
+            heapStates[parent] = heapStates[child];
+            parent = child;
+        }
+
+        heapPriorities[parent] = lastPriority;
+        heapCosts[parent] = lastCost;
+        heapStates[parent] = lastState;
+    }
+
+    return result;
+}
+
+/// Returns the admissible maximum-distance and average-distance lower bound.
+fun broadcastHeuristic(
+    state: double,
+    stateCounts: [int],
+    stateOffsets: [int],
+    distancesToShelter: [int],
+    robotCount: int
+) > int {
+    var remaining = state;
+    var maximumDistance = 0;
+    var distanceSum = 0;
+
+    foreach (robot, stateCount in stateCounts) {
+        final radix = std\toDouble(stateCount);
+        final quotient = std\toDouble(std\toInt(remaining / radix));
+        final localState = std\toInt(remaining - quotient * radix);
+        remaining = quotient;
+
+        final distance = distancesToShelter[stateOffsets[robot] + localState];
+        distanceSum += distance;
+        if (distance > maximumDistance) {
+            maximumDistance = distance;
+        }
+    }
+
+    final averageDistance = (distanceSum + robotCount - 1) / robotCount;
+    return if (maximumDistance > averageDistance) maximumDistance else averageDistance;
+}
+
+/// Applies one broadcast direction to the mixed-radix joint state.
+fun nextBroadcastState(
+    state: double,
+    direction: int,
+    stateCounts: [int],
+    stateOffsets: [int],
+    transitions: [int]
+) > double {
+    var remaining = state;
+    var nextState = 0.0;
+    var placeValue = 1.0;
+
+    foreach (robot, stateCount in stateCounts) {
+        final radix = std\toDouble(stateCount);
+        final quotient = std\toDouble(std\toInt(remaining / radix));
+        final localState = std\toInt(remaining - quotient * radix);
+        remaining = quotient;
+
+        final transitionIndex = stateOffsets[robot] * 4 + localState * 4 + direction;
+        final nextLocalState = transitions[transitionIndex];
+        nextState += std\toDouble(nextLocalState) * placeValue;
+        placeValue *= radix;
+    }
+
+    return nextState;
+}
+
+/// Finds the shortest broadcast sequence through the product of robot automata.
+fun minimumBroadcastInstructions(
+    stateCounts: [int],
+    stateOffsets: [int],
+    transitions: [int],
+    goalStates: [int],
+    distancesToShelter: [int],
+    robotCount: int
+) > int {
+    final bestCosts: mut {double: int} = mut {};
+    final heapPriorities: mut [int] = mut [];
+    final heapCosts: mut [int] = mut [];
+    final heapStates: mut [double] = mut [];
+    final startState = 0.0;
+    var goalState = 0.0;
+    var placeValue = 1.0;
+    foreach (robot, goal in goalStates) {
+        goalState += std\toDouble(goal) * placeValue;
+        placeValue *= std\toDouble(stateCounts[robot]);
+    }
+
+    bestCosts[startState] = 0;
+    heapPush(
+        heapPriorities,
+        heapCosts,
+        heapStates,
+        priority: broadcastHeuristic(
+            startState,
+            stateCounts,
+            stateOffsets,
+            distancesToShelter,
+            robotCount
+        ),
+        cost: 0,
+        state: startState
+    );
+
+    while (heapStates.len() > 0) {
+        final currentCost = heapCosts[0];
+        final currentState = heapPop(heapPriorities, heapCosts, heapStates);
+
+        if (bestCosts[currentState] -> bestCost) {
+            if (bestCost == currentCost) {
+                if (currentState == goalState) {
+                    return currentCost;
+                }
+
+                foreach (direction in 0..4) {
+                    final nextState = nextBroadcastState(
+                        currentState,
+                        direction,
+                        stateCounts,
+                        stateOffsets,
+                        transitions
+                    );
+                    final nextCost = currentCost + 1;
+                    var shouldVisit = true;
+                    if (bestCosts[nextState] -> previousCost) {
+                        shouldVisit = nextCost < previousCost;
+                    }
+
+                    if (shouldVisit) {
+                        bestCosts[nextState] = nextCost;
+                        heapPush(
+                            heapPriorities,
+                            heapCosts,
+                            heapStates,
+                            priority: nextCost + broadcastHeuristic(
+                                nextState,
+                                stateCounts,
+                                stateOffsets,
+                                distancesToShelter,
+                                robotCount
+                            ),
+                            cost: nextCost,
+                            state: nextState
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    std\assert(false, message: "No broadcast sequence reaches every shelter");
+    return 0;
+}
+
+/// Returns the minimum instruction count for one isolated region.
+fun minimumInstructionsForRegion(region: str) > int {
+    final rows = region.trim().split("\n");
+    final width = rows[0].len();
+    final robots: mut [int] = mut [];
+    final shelters: mut [int] = mut [];
+
+    foreach (y, row in rows) {
+        foreach (x, tile in row) {
+            if (tile == "@") {
+                robots.append(y * width + x);
+            } else if (tile == "S") {
+                shelters.append(y * width + x);
+            }
+        }
+    }
+
+    std\assert(robots.len() == shelters.len(), message: "Robot and shelter counts differ");
+    final costs: mut [int] = mut [];
+    foreach (robot in robots) {
+        final distances = distancesFrom(rows, width, start: robot);
+        foreach (shelter in shelters) {
+            final distance = distances[shelter];
+            costs.append(if (distance < 0) 1000000 else distance);
+        }
+    }
+
+    final minimum = minimumAssignment(
+        costs,
+        robotCount: robots.len(),
+        shelterCount: shelters.len()
+    );
+    std\assert(minimum < 1000000, message: "Could not assign every robot to a shelter");
+    return minimum;
+}
+
+/// Builds independent robot automata and finds their shortest common broadcast.
+fun minimumBroadcastInstructionsForRegion(region: str) > int {
+    final rows = region.trim().split("\n");
+    final width = rows[0].len();
+    final height = rows.len();
+    final robots: mut [int] = mut [];
+    final shelters: mut [int] = mut [];
+
+    foreach (y, row in rows) {
+        foreach (x, tile in row) {
+            if (tile == "@") {
+                robots.append(y * width + x);
+            } else if (tile == "S") {
+                shelters.append(y * width + x);
+            }
+        }
+    }
+
+    std\assert(robots.len() == shelters.len(), message: "Robot and shelter counts differ");
+    std\assert(robots.len() > 0, message: "Region has no robots");
+
+    final stateCounts: mut [int] = mut [];
+    final stateOffsets: mut [int] = mut [];
+    final goalStates: mut [int] = mut [];
+    final transitions: mut [int] = mut [];
+    final distancesToShelter: mut [int] = mut [];
+
+    foreach (robot in robots) {
+        final localIndices: mut {int: int} = mut {};
+        final cells: mut [int] = mut [ robot ];
+        localIndices[robot] = 0;
+
+        var cursor = 0;
+        while (cursor < cells.len()) {
+            final position = cells[cursor];
+            final x = position % width;
+            final y = position / width;
+
+            if (y > 0 and rows[y - 1][x] != "#") {
+                final neighbor = position - width;
+                if (localIndices[neighbor] == null) {
+                    localIndices[neighbor] = cells.len();
+                    cells.append(neighbor);
+                }
+            }
+            if (y + 1 < height and rows[y + 1][x] != "#") {
+                final neighbor = position + width;
+                if (localIndices[neighbor] == null) {
+                    localIndices[neighbor] = cells.len();
+                    cells.append(neighbor);
+                }
+            }
+            if (x > 0 and rows[y][x - 1] != "#") {
+                final neighbor = position - 1;
+                if (localIndices[neighbor] == null) {
+                    localIndices[neighbor] = cells.len();
+                    cells.append(neighbor);
+                }
+            }
+            if (x + 1 < width and rows[y][x + 1] != "#") {
+                final neighbor = position + 1;
+                if (localIndices[neighbor] == null) {
+                    localIndices[neighbor] = cells.len();
+                    cells.append(neighbor);
+                }
+            }
+            cursor += 1;
+        }
+
+        var robotsInComponent = 0;
+        foreach (otherRobot in robots) {
+            if (localIndices[otherRobot] -> localRobotState) {
+                if (localRobotState >= 0) {
+                    robotsInComponent += 1;
+                }
+            }
+        }
+        std\assert(
+            robotsInComponent == 1,
+            message: "Broadcast robot areas must be independent"
+        );
+
+        var goalState = -1;
+        var sheltersInComponent = 0;
+        var shelterPosition = -1;
+        foreach (shelter in shelters) {
+            if (localIndices[shelter] -> localShelterState) {
+                if (localShelterState >= 0) {
+                    sheltersInComponent += 1;
+                    goalState = localShelterState;
+                    shelterPosition = shelter;
+                }
+            }
+        }
+        std\assert(
+            sheltersInComponent == 1,
+            message: "Each independent robot area must have one shelter"
+        );
+
+        stateOffsets.append(distancesToShelter.len());
+        stateCounts.append(cells.len());
+        goalStates.append(goalState);
+        final shelterDistances = distancesFrom(rows, width, start: shelterPosition);
+
+        foreach (localState, position in cells) {
+            distancesToShelter.append(shelterDistances[position]);
+            final x = position % width;
+            final y = position / width;
+
+            if (y > 0 and rows[y - 1][x] != "#") {
+                if (localIndices[position - width] -> nextState) {
+                    transitions.append(nextState);
+                } else {
+                    transitions.append(localState);
+                }
+            } else {
+                transitions.append(localState);
+            }
+            if (y + 1 < height and rows[y + 1][x] != "#") {
+                if (localIndices[position + width] -> nextState) {
+                    transitions.append(nextState);
+                } else {
+                    transitions.append(localState);
+                }
+            } else {
+                transitions.append(localState);
+            }
+            if (x > 0 and rows[y][x - 1] != "#") {
+                if (localIndices[position - 1] -> nextState) {
+                    transitions.append(nextState);
+                } else {
+                    transitions.append(localState);
+                }
+            } else {
+                transitions.append(localState);
+            }
+            if (x + 1 < width and rows[y][x + 1] != "#") {
+                if (localIndices[position + 1] -> nextState) {
+                    transitions.append(nextState);
+                } else {
+                    transitions.append(localState);
+                }
+            } else {
+                transitions.append(localState);
+            }
+        }
+    }
+
+    return minimumBroadcastInstructions(
+        stateCounts,
+        stateOffsets,
+        transitions,
+        goalStates,
+        distancesToShelter,
+        robotCount: robots.len()
+    );
+}
+
+/// Multiplies the minimum instruction counts for all separated regions.
+fun solve(input: str) > int {
+    var product = 1;
+    foreach (region in input.trim().split("\n\n")) {
+        product *= minimumInstructionsForRegion(region);
+    }
+
+    return product;
+}
+
+/// Multiplies the minimum broadcast instruction counts for all regions.
+fun solvePart2(input: str) > int {
+    var product = 1;
+    foreach (region in input.trim().split("\n\n")) {
+        product *= minimumBroadcastInstructionsForRegion(region);
+    }
+
+    return product;
+}
+
+/// Reads the region maps and prints both minimum instruction products.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day10");
+    std\print("Part 1: {solve(input)}");
+    std\print("Part 2: {solvePart2(input)}");
+}
+
+test "minimum robot instructions" {
+    std\assert(
+        minimumInstructionsForRegion(
+            "###################\n#@#...#@....#@....#\n#.#.#.#.###.#.#####\n#...#.#.#.#.#.#...#\n#.#####.#.#.#.#.#.#\n#....S#...#S#...#S#\n###################"
+        ) == 28,
+        message: "three robots reach three shelters"
+    );
+    std\assert(
+        solve(
+            "###################\n#@#...#@....#@....#\n#.#.#.#.###.#.#####\n#...#.#.#.#.#.#...#\n#.#####.#.#.#.#.#.#\n#....S#...#S#...#S#\n###################\n\n#########################\n#@..#.#@....#@..#.#@....#\n#.###.#.#####.#.#.#####.#\n#.....#.#...#.#.#.#.#...#\n#####.#.#.###.###.#.#.###\n#....S#....S#....S#....S#\n#########################\n\n#########################\n#@..#...#@....#.#@......#\n#.#.#.#.#.#####.#.#.#####\n#.#...#.#.#.....#.#.....#\n#.#######.#.###.#.#####.#\n#...#...#.#...#.#.#...#.#\n#.#.#.###.###.#.#.###.#.#\n#.#....S#.....#S#...#..S#\n#########################"
+        ) == 48384,
+        message: "product for the three sample regions"
+    );
+}
+
+test "minimum broadcast instructions" {
+    final region1 =
+        "###################\n#@#...#@....#@....#\n#.#.#.#.###.#.#####\n#...#.#.#.#.#.#...#\n#.#####.#.#.#.#.#.#\n#....S#...#S#...#S#\n###################";
+    final region2 =
+        "#########################\n#@..#.#@....#@..#.#@....#\n#.###.#.#####.#.#.#####.#\n#.....#.#...#.#.#.#.#...#\n#####.#.#.###.###.#.#.###\n#....S#....S#....S#....S#\n#########################";
+    final region3 =
+        "#########################\n#@..#...#@....#.#@......#\n#.#.#.#.#.#####.#.#.#####\n#.#...#.#.#.....#.#.....#\n#.#######.#.###.#.#####.#\n#...#...#.#...#.#.#...#.#\n#.#.#.###.###.#.#.###.#.#\n#.#....S#.....#S#...#..S#\n#########################";
+
+    std\assert(
+        minimumBroadcastInstructionsForRegion(region1) == 21,
+        message: "first region broadcast sequence"
+    );
+    std\assert(
+        minimumBroadcastInstructionsForRegion(region2) == 16,
+        message: "second region broadcast sequence"
+    );
+    std\assert(
+        minimumBroadcastInstructionsForRegion(region3) == 34,
+        message: "third region broadcast sequence"
+    );
+    std\assert(
+        solvePart2("{region1}\n\n{region2}\n\n{region3}") == 11424,
+        message: "product of the broadcast minima"
+    );
+}
