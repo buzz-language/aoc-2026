@@ -8,6 +8,7 @@ import "pkg:buzz-aoc-2026/day7";
 import "pkg:buzz-aoc-2026/day8";
 import "pkg:buzz-aoc-2026/day9";
 import "pkg:buzz-aoc-2026/day10";
+import "pkg:buzz-aoc-2026/day11";
 
 /// Runs the generated native library examples.
 fun main() !> any {
@@ -21,4 +22,5 @@ fun main() !> any {
     day8\run("input/day8.txt");
     day9\run("input/day9.txt");
     day10\run("input/day10.txt");
+    day11\run("input/day11.txt");
 }

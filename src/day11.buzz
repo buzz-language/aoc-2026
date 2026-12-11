@@ -1,0 +1,247 @@
+namespace day11;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Executes the warehouse program with the requested item number.
+fun solve(input: str, itemId: int) > int {
+    var accumulator = itemId;
+
+    foreach (line in input.trim().split("\n")) {
+        final instructionParts = line.split(" if ");
+        final operation = instructionParts[0];
+        var shouldExecute = true;
+
+        if (instructionParts.len() == 2) {
+            final condition = instructionParts[1];
+            if (condition.startsWith("acc < ")) {
+                if (std\parseInt(condition.sub(6)) -> limit) {
+                    shouldExecute = accumulator < limit;
+                }
+            } else if (condition.startsWith("acc > ")) {
+                if (std\parseInt(condition.sub(6)) -> limit) {
+                    shouldExecute = accumulator > limit;
+                }
+            }
+        }
+
+        if (shouldExecute) {
+            if (operation.startsWith("acc = acc + ")) {
+                if (std\parseInt(operation.sub(12)) -> value) {
+                    accumulator += value;
+                }
+            } else {
+                final valueText = operation.sub(6, len: operation.len() - 12);
+                if (std\parseInt(valueText) -> value) {
+                    accumulator = value - accumulator;
+                }
+            }
+        }
+    }
+
+    return accumulator;
+}
+
+/// Adds an interval to a sorted list, merging overlap and adjacent values.
+fun appendInterval(
+    lows: mut [double],
+    highs: mut [double],
+    low: double,
+    high: double
+) > void {
+    if (low > high) {
+        return;
+    }
+
+    if (lows.len() > 0) {
+        final lastIndex = lows.len() - 1;
+        if (low <= highs[lastIndex] + 1.0) {
+            if (high > highs[lastIndex]) {
+                highs[lastIndex] = high;
+            }
+            return;
+        }
+    }
+
+    lows.append(low);
+    highs.append(high);
+}
+
+/// Counts every starting location that the program maps to the requested item.
+fun solvePart2(input: str) > double {
+    // This result exceeds i48, but the intervals stay below double's exact integer limit.
+    // Keep the reachable values as merged intervals instead of enumerating each location.
+    var lows: mut [double] = mut [ 2026.0 ];
+    var highs: mut [double] = mut [ 2026.0 ];
+
+    foreach (line in input.trim().split("\n").reverse()) {
+        final instructionParts = line.split(" if ");
+        final operation = instructionParts[0];
+        var conditionKind = 0;
+        var conditionLimit = 0.0;
+
+        if (instructionParts.len() == 2) {
+            final condition = instructionParts[1];
+            if (condition.startsWith("acc < ")) {
+                if (std\parseInt(condition.sub(6)) -> limit) {
+                    conditionKind = 1;
+                    conditionLimit = std\toDouble(limit);
+                }
+            } else if (condition.startsWith("acc > ")) {
+                if (std\parseInt(condition.sub(6)) -> limit) {
+                    conditionKind = 2;
+                    conditionLimit = std\toDouble(limit);
+                }
+            }
+        }
+
+        var isAddition = false;
+        var operationValue = 0.0;
+        if (operation.startsWith("acc = acc + ")) {
+            isAddition = true;
+            if (std\parseInt(operation.sub(12)) -> value) {
+                operationValue = std\toDouble(value);
+            }
+        } else {
+            final valueText = operation.sub(6, len: operation.len() - 12);
+            if (std\parseInt(valueText) -> value) {
+                operationValue = std\toDouble(value);
+            }
+        }
+
+        final identityLows: mut [double] = mut [];
+        final identityHighs: mut [double] = mut [];
+        if (conditionKind != 0) {
+            foreach (index, low in lows) {
+                var candidateLow = low;
+                var candidateHigh = highs[index];
+                if (conditionKind == 1) {
+                    if (candidateLow < conditionLimit) {
+                        candidateLow = conditionLimit;
+                    }
+                } else if (candidateHigh > conditionLimit) {
+                    candidateHigh = conditionLimit;
+                }
+                appendInterval(
+                    lows: identityLows,
+                    highs: identityHighs,
+                    low: candidateLow,
+                    high: candidateHigh
+                );
+            }
+        }
+
+        final activeLows: mut [double] = mut [];
+        final activeHighs: mut [double] = mut [];
+        if (isAddition) {
+            foreach (index, low in lows) {
+                var candidateLow = low - operationValue;
+                var candidateHigh = highs[index] - operationValue;
+                if (conditionKind == 1) {
+                    if (candidateHigh > conditionLimit - 1.0) {
+                        candidateHigh = conditionLimit - 1.0;
+                    }
+                } else if (conditionKind == 2
+                    and candidateLow < conditionLimit + 1.0) {
+                    candidateLow = conditionLimit + 1.0;
+                }
+                appendInterval(
+                    lows: activeLows,
+                    highs: activeHighs,
+                    low: candidateLow,
+                    high: candidateHigh
+                );
+            }
+        } else {
+            final reverseLows = lows.reverse();
+            final reverseHighs = highs.reverse();
+            foreach (index, low in reverseLows) {
+                var candidateLow = operationValue - reverseHighs[index];
+                var candidateHigh = operationValue - low;
+                if (conditionKind == 1) {
+                    if (candidateHigh > conditionLimit - 1.0) {
+                        candidateHigh = conditionLimit - 1.0;
+                    }
+                } else if (conditionKind == 2
+                    and candidateLow < conditionLimit + 1.0) {
+                    candidateLow = conditionLimit + 1.0;
+                }
+                appendInterval(
+                    lows: activeLows,
+                    highs: activeHighs,
+                    low: candidateLow,
+                    high: candidateHigh
+                );
+            }
+        }
+
+        final nextLows: mut [double] = mut [];
+        final nextHighs: mut [double] = mut [];
+        var identityIndex = 0;
+        var activeIndex = 0;
+        while (identityIndex < identityLows.len()
+            or activeIndex < activeLows.len()) {
+            if (activeIndex == activeLows.len()
+                or (identityIndex < identityLows.len()
+                    and identityLows[identityIndex] <= activeLows[activeIndex])) {
+                appendInterval(
+                    lows: nextLows,
+                    highs: nextHighs,
+                    low: identityLows[identityIndex],
+                    high: identityHighs[identityIndex]
+                );
+                identityIndex += 1;
+            } else {
+                appendInterval(
+                    lows: nextLows,
+                    highs: nextHighs,
+                    low: activeLows[activeIndex],
+                    high: activeHighs[activeIndex]
+                );
+                activeIndex += 1;
+            }
+        }
+
+        lows = nextLows;
+        highs = nextHighs;
+    }
+
+    var locationCount = 0.0;
+    foreach (index, low in lows) {
+        locationCount += highs[index] - low + 1.0;
+    }
+
+    return locationCount;
+}
+
+/// Reads and evaluates the logistics software for item 2026.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day11");
+    std\print("Part 1: {solve(input, itemId: 2026)}");
+    std\print("Part 2: {solvePart2(input)}");
+}
+
+test "example warehouse program" {
+    final example = `acc = acc + 48 if acc < 460
+acc = 1538 - acc
+acc = 2109 - acc if acc > 1055
+acc = acc + 513
+acc = acc + -8 if acc > 1554
+acc = 3937 - acc
+acc = 4773 - acc if acc > 2385
+acc = acc + 1 if acc > 2380
+acc = 4765 - acc if acc < 2382
+acc = acc + -1 if acc < 2384
+acc = 4769 - acc if acc < 2385
+acc = acc + -359`;
+    std\assert(solve(example, itemId: 2026) == 3545, message: "example location");
+    std\assert(solvePart2(example) == 40.0, message: "example location count");
+}
