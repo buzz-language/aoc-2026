@@ -1,0 +1,409 @@
+namespace day12;
+
+import "buzz:std";
+import "buzz:io";
+import "buzz:errors";
+
+/// Finds distances from one doorway to every open tile in a mundane room.
+fun distancesFromMap(map: str, size: int, start: int) > [int] {
+    final unreachable = 1000000;
+    final distances: mut [int] = mut [];
+    foreach (_ in 0..(size * size)) {
+        distances.append(unreachable);
+    }
+    distances[start] = 0;
+
+    var frontier = mut [ start ];
+    while (frontier.len() > 0) {
+        final nextFrontier: mut [int] = mut [];
+        foreach (position in frontier) {
+            final x = position % size;
+            final y = position / size;
+            final nextDistance = distances[position] + 1;
+
+            if (y > 0) {
+                final neighbor = position - size;
+                if (map[neighbor] == "." and distances[neighbor] == unreachable) {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+            if (y + 1 < size) {
+                final neighbor = position + size;
+                if (map[neighbor] == "." and distances[neighbor] == unreachable) {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+            if (x > 0) {
+                final neighbor = position - 1;
+                if (map[neighbor] == "." and distances[neighbor] == unreachable) {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+            if (x + 1 < size) {
+                final neighbor = position + 1;
+                if (map[neighbor] == "." and distances[neighbor] == unreachable) {
+                    distances[neighbor] = nextDistance;
+                    nextFrontier.append(neighbor);
+                }
+            }
+        }
+        frontier = nextFrontier;
+    }
+
+    return distances;
+}
+
+/// Builds each mundane room's distances between its north, east, south, and west doors.
+fun mundaneDistanceMatrices(maps: [str], size: int) > [double] {
+    final center = size / 2;
+    final doorPositions = [
+        center,
+        center * size + size - 1,
+        (size - 1) * size + center,
+        center * size
+    ];
+    final unreachable = 1000000000000000.0 * 1000000000000000.0;
+    final matrices: mut [double] = mut [];
+
+    foreach (map in maps) {
+        foreach (source in doorPositions) {
+            final distances = distancesFromMap(map, size, start: source);
+            foreach (target in doorPositions) {
+                if (distances[target] == 1000000) {
+                    matrices.append(unreachable);
+                } else {
+                    matrices.append(std\toDouble(distances[target]));
+                }
+            }
+        }
+    }
+
+    return matrices;
+}
+
+/// Adds a node to the binary min-heap, ordered by accumulated distance.
+fun heapPush(
+    heapNodes: mut [int],
+    heapCosts: mut [double],
+    node: int,
+    cost: double
+) > void {
+    heapNodes.append(node);
+    heapCosts.append(cost);
+
+    var child = heapNodes.len() - 1;
+    while (child > 0) {
+        final parent = (child - 1) / 2;
+        if (heapCosts[parent] <= cost) {
+            break;
+        }
+
+        heapNodes[child] = heapNodes[parent];
+        heapCosts[child] = heapCosts[parent];
+        child = parent;
+    }
+
+    heapNodes[child] = node;
+    heapCosts[child] = cost;
+}
+
+/// Removes the minimum-cost node from the binary min-heap.
+fun heapPop(heapNodes: mut [int], heapCosts: mut [double]) > void {
+    final lastIndex = heapNodes.len() - 1;
+    final lastNode = heapNodes[lastIndex];
+    final lastCost = heapCosts[lastIndex];
+    _ = heapNodes.remove(lastIndex);
+    _ = heapCosts.remove(lastIndex);
+
+    if (heapNodes.len() > 0) {
+        var parent = 0;
+        while (true) {
+            final left = parent * 2 + 1;
+            if (left >= heapNodes.len()) {
+                break;
+            }
+
+            final right = left + 1;
+            var child = left;
+            if (right < heapNodes.len() and heapCosts[right] < heapCosts[left]) {
+                child = right;
+            }
+            if (heapCosts[child] >= lastCost) {
+                break;
+            }
+
+            heapNodes[parent] = heapNodes[child];
+            heapCosts[parent] = heapCosts[child];
+            parent = child;
+        }
+
+        heapNodes[parent] = lastNode;
+        heapCosts[parent] = lastCost;
+    }
+}
+
+/// Records a shorter route and adds it to the Dijkstra frontier.
+fun relaxDistance(
+    distances: mut [double],
+    heapNodes: mut [int],
+    heapCosts: mut [double],
+    node: int,
+    candidate: double
+) > void {
+    if (candidate < distances[node]) {
+        distances[node] = candidate;
+        heapPush(heapNodes, heapCosts, node, cost: candidate);
+    }
+}
+
+/// Searches a recursive layout whose nodes are the four doorways of each child room.
+fun distancesThroughLayout(
+    childTypes: [int],
+    previousMatrices: [double],
+    size: int,
+    startNode: int
+) > [double] {
+    final nodeCount = size * size * 4;
+    // Expanded path lengths exceed i48, but remain exact as doubles below 2^53.
+    final unreachable = 1000000000000000.0 * 1000000000000000.0;
+    final distances: mut [double] = mut [];
+    foreach (_ in 0..nodeCount) {
+        distances.append(unreachable);
+    }
+    distances[startNode] = 0.0;
+
+    final heapNodes: mut [int] = mut [];
+    final heapCosts: mut [double] = mut [];
+    heapPush(heapNodes, heapCosts, node: startNode, cost: 0.0);
+
+    while (heapNodes.len() > 0) {
+        final node = heapNodes[0];
+        final distance = heapCosts[0];
+        heapPop(heapNodes, heapCosts);
+
+        if (distance == distances[node]) {
+            final roomPosition = node / 4;
+            final enteringDoor = node % 4;
+            final childType = childTypes[roomPosition];
+
+            foreach (exitingDoor in 0..4) {
+                if (exitingDoor != enteringDoor) {
+                    final roomDistance = previousMatrices[
+                        childType * 16 + enteringDoor * 4 + exitingDoor
+                    ];
+                    if (roomDistance < unreachable) {
+                        relaxDistance(
+                            distances,
+                            heapNodes,
+                            heapCosts,
+                            node: roomPosition * 4 + exitingDoor,
+                            candidate: distance + roomDistance
+                        );
+                    }
+                }
+            }
+
+            final x = roomPosition % size;
+            final y = roomPosition / size;
+            if (enteringDoor == 0 and y > 0) {
+                relaxDistance(
+                    distances,
+                    heapNodes,
+                    heapCosts,
+                    node: (roomPosition - size) * 4 + 2,
+                    candidate: distance + 1.0
+                );
+            }
+            if (enteringDoor == 1 and x + 1 < size) {
+                relaxDistance(
+                    distances,
+                    heapNodes,
+                    heapCosts,
+                    node: (roomPosition + 1) * 4 + 3,
+                    candidate: distance + 1.0
+                );
+            }
+            if (enteringDoor == 2 and y + 1 < size) {
+                relaxDistance(
+                    distances,
+                    heapNodes,
+                    heapCosts,
+                    node: (roomPosition + size) * 4,
+                    candidate: distance + 1.0
+                );
+            }
+            if (enteringDoor == 3 and x > 0) {
+                relaxDistance(
+                    distances,
+                    heapNodes,
+                    heapCosts,
+                    node: (roomPosition - 1) * 4 + 1,
+                    candidate: distance + 1.0
+                );
+            }
+        }
+    }
+
+    return distances;
+}
+
+/// Composes room doorway distances through one recursive deployment layer.
+fun recursiveDistanceMatrices(
+    recursiveMaps: [str],
+    roomNames: [str],
+    previousMatrices: [double],
+    size: int
+) > [double] {
+    // Child-door edges compose prior-level paths with one-step room crossings.
+    final center = size / 2;
+    final sourceNodes = [
+        center * 4,
+        (center * size + size - 1) * 4 + 1,
+        ((size - 1) * size + center) * 4 + 2,
+        (center * size) * 4 + 3
+    ];
+    final matrices: mut [double] = mut [];
+
+    foreach (_, recursiveMap in recursiveMaps) {
+        final childTypes: mut [int] = mut [];
+        foreach (childName in recursiveMap) {
+            if (roomNames.indexOf(childName) -> childType) {
+                childTypes.append(childType);
+            }
+        }
+        std\assert(
+            childTypes.len() == size * size,
+            message: "Recursive map contains an unknown room"
+        );
+
+        foreach (sourceNode in sourceNodes) {
+            final distances = distancesThroughLayout(
+                childTypes,
+                previousMatrices,
+                size,
+                startNode: sourceNode
+            );
+            foreach (targetNode in sourceNodes) {
+                matrices.append(distances[targetNode]);
+            }
+        }
+    }
+
+    return matrices;
+}
+
+/// Returns the shortest route through the root room after the requested extra expansions.
+fun solve(input: str, recursiveExpansionCount: int) > double {
+    final lines = input.trim().split("\n");
+    final size = lines[2].len();
+    final roomNames: mut [str] = mut [];
+    final recursiveMaps: mut [str] = mut [];
+    final mundaneMaps: mut [str] = mut [];
+
+    foreach (lineIndex, line in lines) {
+        if (line.startsWith("Room ")) {
+            roomNames.append(line.sub(6, len: line.len() - 8));
+            recursiveMaps.append(lines.sub(lineIndex + 2, len: size).join(""));
+            mundaneMaps.append(lines.sub(lineIndex + size + 3, len: size).join(""));
+        }
+    }
+
+    var matrices = mundaneDistanceMatrices(mundaneMaps, size);
+    foreach (_ in 0..(recursiveExpansionCount + 1)) {
+        matrices = recursiveDistanceMatrices(
+            recursiveMaps,
+            roomNames,
+            previousMatrices: matrices,
+            size
+        );
+    }
+
+    if (roomNames.indexOf("T") -> rootRoom) {
+        return matrices[rootRoom * 16 + 3 * 4 + 1];
+    }
+
+    std\assert(false, message: "Workshop root room T was not found");
+    return 0.0;
+}
+
+/// Reads the workshop schematic and prints the minimum route after eight expansions.
+export fun run(
+    path: str
+) > void
+    !> errors\FileSystemError, errors\UnexpectedError, errors\ReadWriteError {
+    final inputFile = io\File.open(path, mode: .read);
+    final input = inputFile.readAll();
+    inputFile.close();
+
+    std\print("# Day12");
+    std\print("Part 1: {solve(input, recursiveExpansionCount: 8)}");
+}
+
+test "example workshop route" {
+    final example = `Room "T":
+
+92tt9
+2929t
+TTt2T
+ttt29
+99t9t
+
+##.##
+##..#
+..#..
+#...#
+##.##
+
+Room "t":
+
+t9tt9
+9t2tt
+t9t9t
+tt22t
+9tt29
+
+##.##
+##..#
+..#..
+#..##
+##.##
+
+Room "9":
+
+92229
+ttt9t
+t2ttt
+t9t29
+9tt9t
+
+##.##
+###.#
+..#..
+#.###
+##.##
+
+Room "2":
+
+92299
+222t2
+222t2
+9t222
+29229
+
+##.##
+#..##
+..#..
+##..#
+##.##`;
+    std\assert(
+        solve(example, recursiveExpansionCount: 0) == 40.0,
+        message: "minimum route without extra expansions"
+    );
+    std\assert(
+        solve(example, recursiveExpansionCount: 1) == 222.0,
+        message: "minimum route after one extra expansion"
+    );
+}
